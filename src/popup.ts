@@ -40,6 +40,8 @@ const listsCount = el<HTMLSpanElement>('listsCount');
 const listsSearch = el<HTMLInputElement>('listsSearch');
 const listsList = el<HTMLDivElement>('listsList');
 const listsEmpty = el<HTMLParagraphElement>('listsEmpty');
+const peopleGroup = el<HTMLDivElement>('peopleGroup');
+const peopleList = el<HTMLDivElement>('peopleList');
 const unlistedToggle = el<HTMLInputElement>('unlistedToggle');
 const followedGroup = el<HTMLDivElement>('followedGroup');
 const followedList = el<HTMLDivElement>('followedList');
@@ -128,6 +130,7 @@ let currentMeta: ListMeta = {};
 let currentColors: ListColors = {};
 let currentFollowed: FollowedLists = {};
 const MAX_VISIBLE_MEMBERS = 50;
+const MAX_VISIBLE_PEOPLE = 20;
 
 function membersForList(cache: ListCache, listId: string): string[] {
     return Object.entries(cache)
@@ -299,17 +302,72 @@ function renderLists(cache: ListCache, meta: ListMeta) {
         .sort((a, b) => a.name.localeCompare(b.name));
     const query = listFilter.trim().toLowerCase();
     const filtered = entries.filter(({ name }) => !query || name.toLowerCase().includes(query));
+    const peopleShown = renderPeople(query);
 
     show(listsSection, entries.length > 0 || Object.keys(currentFollowed).length > 0);
     listsCount.textContent = plural(entries.length, 'list');
     listsList.replaceChildren();
-    listsEmpty.hidden = filtered.length > 0;
-    listsEmpty.textContent = entries.length === 0
+    listsEmpty.hidden = filtered.length > 0 || peopleShown;
+    listsEmpty.textContent = entries.length === 0 && !query
         ? 'No synced lists yet.'
-        : 'No lists match that filter.';
+        : 'No lists or people match that search.';
 
     for (const { id, name, count } of filtered) listsList.appendChild(createListItem(cache, id, name, count));
     renderFollowed();
+}
+
+// Synced list names for one person: your own lists first, then lists you
+// follow, marked as on the badge tooltip. IDs with no name are left out.
+function listNamesOf(handle: string): string[] {
+    const ids = (currentCache[handle] || []).filter((id) => id in currentMeta);
+    return ids
+        .sort((a, b) => Number(a in currentFollowed) - Number(b in currentFollowed)
+            || currentMeta[a].localeCompare(currentMeta[b]))
+        .map((id) => currentMeta[id] + (id in currentFollowed ? ' (followed)' : ''));
+}
+
+// Matches cached handles only: the cache holds no display names. Handles that
+// start with the query come first. Returns whether any person matched.
+function renderPeople(query: string): boolean {
+    const handleQuery = query.replace(/^@+/, '');
+    peopleList.replaceChildren();
+    if (!handleQuery) {
+        show(peopleGroup, false);
+        return false;
+    }
+    const matches = Object.keys(currentCache)
+        .filter((handle) => handle.includes(handleQuery) && listNamesOf(handle).length > 0)
+        .sort((a, b) => Number(!a.startsWith(handleQuery)) - Number(!b.startsWith(handleQuery)) || a.localeCompare(b));
+    show(peopleGroup, matches.length > 0);
+
+    for (const handle of matches.slice(0, MAX_VISIBLE_PEOPLE)) {
+        const item = document.createElement('div');
+        item.setAttribute('role', 'listitem');
+        const person = document.createElement('button');
+        person.type = 'button';
+        person.className = 'block w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-400';
+        person.title = `Open @${handle} on X`;
+        const name = document.createElement('span');
+        name.className = 'block truncate text-xs font-medium text-blue-300';
+        name.textContent = `@${handle}`;
+        const lists = document.createElement('span');
+        lists.className = 'mt-0.5 block break-words text-[11px] text-slate-500';
+        lists.textContent = listNamesOf(handle).join(', ');
+        person.append(name, lists);
+        person.addEventListener('click', () => {
+            void chrome.tabs.create({ url: `https://x.com/${encodeURIComponent(handle)}` });
+            window.close();
+        });
+        item.appendChild(person);
+        peopleList.appendChild(item);
+    }
+    if (matches.length > MAX_VISIBLE_PEOPLE) {
+        const more = document.createElement('p');
+        more.className = 'px-2 py-1.5 text-[11px] text-slate-500';
+        more.textContent = `+${matches.length - MAX_VISIBLE_PEOPLE} more. Type more of the handle.`;
+        peopleList.appendChild(more);
+    }
+    return matches.length > 0;
 }
 
 // A random person from your own lists, picked once per popup open. Lists you

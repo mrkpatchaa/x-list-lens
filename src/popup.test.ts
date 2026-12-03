@@ -85,6 +85,43 @@ describe('popup states', () => {
         search.dispatchEvent(new Event('input', { bubbles: true }));
         await vi.waitFor(() => expect(document.getElementById('listsList')?.textContent).toContain('Coding'));
         expect(document.getElementById('listsList')?.textContent).not.toContain('Design');
+        expect(document.getElementById('peopleGroup')?.classList.contains('hidden')).toBe(true);
+    });
+
+    it('finds people by handle and opens their profile', async () => {
+        vi.resetModules();
+        const chromeMock = installChromeMock({
+            'queryId:ListsManagementPageTimeline': 'lists-query',
+            'queryId:ListMembers': 'members-query',
+        }, {
+            listCache: { alice: ['1'], malika: ['1', '2'], bob: ['2'], ghost: ['9'] },
+            listMeta: { '1': 'Design', '2': 'Coding' },
+        });
+        vi.stubGlobal('close', vi.fn());
+        await import('./popup');
+        await vi.waitFor(() => expect(document.getElementById('listsList')?.textContent).toContain('Design'));
+
+        const search = document.getElementById('listsSearch') as HTMLInputElement;
+        search.value = '@ali';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        await vi.waitFor(() => expect(document.getElementById('peopleGroup')?.classList.contains('hidden')).toBe(false));
+
+        const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('#peopleList button'));
+        // A handle that starts with the query comes first. No list matches '@ali'.
+        expect(rows.map((row) => row.textContent)).toEqual(['@aliceDesign', '@malikaCoding, Design']);
+        expect(document.getElementById('listsEmpty')?.hidden).toBe(true);
+
+        rows[0].click();
+        expect(chromeMock.tabs.create).toHaveBeenCalledWith({ url: 'https://x.com/alice' });
+
+        // A lone '@' lists nobody, and a person with no named list never shows.
+        search.value = 'gho';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        await vi.waitFor(() => expect(document.getElementById('peopleGroup')?.classList.contains('hidden')).toBe(true));
+        expect(document.getElementById('listsEmpty')?.textContent).toBe('No lists or people match that search.');
+        search.value = '@';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        await vi.waitFor(() => expect(document.getElementById('peopleList')?.children.length).toBe(0));
     });
 
     it('sends a cancellation request while a sync is running', async () => {
