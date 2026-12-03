@@ -1,6 +1,6 @@
 # SPEC: Work with X's new web client
 
-Status: draft, December 2026. Waiting for the owner's review.
+Status: draft, 3 December 2026. Facts checked in the owner's browser. Waiting for the owner's review.
 
 ## Intent
 
@@ -42,14 +42,19 @@ Recorded on 3 Dec 2026 in the owner's signed-in Chrome profile.
 - Operation names changed. Most are lower camel case and end in `Query` (`viewerQuery`, `listMembersQuery`, `listAddMemberSlotQuery`).
 - Add to a list: `POST …/ListMemberAdd`. The body is `{"queryId": "…", "variables": {"listId": "<digits>", "userId": "<digits>"}}`. The response is `{"data": {"list_member_add_v4": {"__typename": …}}}`.
 - Remove from a list: `POST …/setListMembershipRemoveMutation`. The body has the same shape. The response is `{"data": {"list_member_remove_v3": {"__typename": …, "id": …}}}`.
-- Neither response names the user. The add-to-list screen is its own route, `/i/lists/add_member?user_id=<digits>`. Before you reach it, the profile page has already loaded `UserByScreenName`, whose response holds `user_result_by_screen_name`.
+- Neither response names the user.
+- These are the only two membership mutations in X's code (all 1,070 code files searched). Two screens send them: the add-to-list screen (route `/i/lists/add_member?user_id=<digits>`, opened from a profile, post menu or hover card) and the list's suggested-members panel, which can add people from search.
+- Every user object in the responses sampled has the same shape: `{ "rest_id": "<digits>", "core": { "screen_name": "<handle>" } }`, usually under `user_results.result`. Seen in `HomeTimeline`, `UserByScreenName`, `UserOriginalsTimeline`, `TweetResultByRestId`, `whoToFollowListQuery` and `listMembersQuery`. So the page has always loaded the user's ID and handle before you can add them.
+- Client-side navigation to your lists page fires `listsManagementQuery`. This matters for the later setup work, not for this spec.
 - `x.com/i/lists` renders a blank main column. Your lists are at `x.com/<handle>/lists`. That page arrives with its data inside it and makes no lists request.
 
 **Page structure**
 
 - Almost no `data-testid` attributes are left. None of the selectors in `BADGE_TARGET_SELECTOR` match.
-- A post is an `<article>`. A quoted post is an `<article>` nested inside it. In every post sampled (12 of 12), the first `a[href="/<handle>"]` whose text is `@<handle>` was the author, and matched the handle in the post's `/status/` link. Mentions in the post text come later in the article.
-- A user in a following list is an `<li>` inside `<main>`. The first `@<handle>` link in the `<li>` is that user.
+- The handle text sits in `a[href="/<handle>"] > span[dir] > "@<handle>"`. That is the shape `findHandle()` in `dom-badge.ts` already reads: the first `<span>` with text `@<h>` whose `closest('a')` links to `/<h>`.
+- A post is an `<article>`. A quoted post is an `<article>` nested inside it. With the `findHandle()` rule, the first match was the author in every post sampled: 30 of 30 on the home timeline (8 with a quoted post), 7 of 7 on a post page (including a reply), and 30 of 30 on a profile. Mentions in the post text come later in the article.
+- Reposts: none appeared in the samples. Assumed: the "reposted" line names the reposter without an `@<handle>` span, so the author still matches first. The builder confirms this on a timeline with a repost before shipping.
+- A user in a user list is an `<li>` inside `<main>`. With the `findHandle()` rule, each `<li>` gave exactly one handle, and it matched the cell's avatar link: 14 of 14 on following, 14 of 14 on followers, 13 of 13 on a list's members. Mentions in a bio are not `@<h>` spans inside a matching link, so they do not match.
 - The profile header has a `<span>` with the text `@<handle>` above the first `<article>`. The page path gives the same handle.
 - Your own handle: the side-nav link with `aria-label="Profile"` and `href="/<handle>"`.
 - No element carries a user ID (`data-testid="<id>-follow"` is gone). So `findHandleForUserId()` in `dom-badge.ts` finds nothing in the new client.
@@ -70,8 +75,7 @@ Build order: `page-badges`, then `list-changes`, then `lists-link`. Each one is 
   - every `main article`,
   - every `main li` that holds a `@<handle>` link,
   - the profile header `@<handle>` span when the page path is a profile.
-- In an article, take the first `a[href="/<h>"]` whose trimmed text is `@<h>` (same handle, case ignored) and that is not inside a nested article. A nested article gets its own badge.
-- In an `<li>`, take the first such link.
+- Read the handle with `findHandle()` as it is. In an article, skip matches inside a nested article. The nested article gets its own badge.
 - On a profile, take the header span only when its handle equals the path handle.
 - Place the badge right after the `@<handle>` element, as today.
 - Read your own handle from the **Profile** nav link as well as from `AppTabBar_Profile_Link`.
@@ -86,8 +90,8 @@ Build order: `page-badges`, then `list-changes`, then `lists-link`. Each one is 
   
   Today any watched name other than `ListRemoveMember` counts as an add. That would record the new remove as an add.
 - Read `listId` and `userId` from the JSON body `variables`, as today. Body and response checks stay as strict as today.
-- Handle for the user: the responses do not name the user, and the page has no user IDs. So the interceptor remembers `rest_id → screen_name` pairs from `UserByScreenName` responses in a small in-memory map (at most 200 entries, page lifetime, never stored). It adds the handle to the mutation message when the map has it. `userHandles` and a full sync stay the fallbacks, as today.
-- Builder must verify first: the `UserByScreenName` response shape (where `rest_id` and `screen_name` sit), and whether `listAddMemberSlotQuery` also carries them.
+- Handle for the user: the responses do not name the user, and the page has no user IDs. So the interceptor learns `rest_id → screen_name` pairs from GraphQL responses on `api.x.com` (shape above), in an in-memory map. Limits: at most 2,000 entries (drop the oldest), a node budget per response like `findHandleForUser()`, and the work runs after X has its response. The map is never stored. The interceptor adds the handle to the mutation message when the map has it. `userHandles` and a full sync stay the fallbacks, as today.
+- Builder's call: learn from every GraphQL response, or from a named list of operations. Every response is safer, because a missed operation means a missed badge. Measure the cost on a long home timeline.
 - Do not harvest the new mutation query IDs. ListLens never calls them.
 
 ### `lists-link`
@@ -136,4 +140,4 @@ On a fresh install in the new client, setup cannot finish, because the lists pag
 
 ## Open questions
 
-None for the owner. The builder must check the two response shapes named under `list-changes` before coding.
+None for the owner. The builder confirms the repost assumption under "Page structure".
