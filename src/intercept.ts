@@ -13,7 +13,20 @@ const HOOKS_ATTR: typeof SharedHooksAttr = 'data-listlens-hooks';
 const INSTALLED = Symbol.for('listlens.intercept');
 
 const HARVEST_OPERATIONS = ['ListOwnerships', 'ListsManagementPageTimeline', 'ListMembers', 'ListAddMember', 'ListRemoveMember'];
-const GRAPHQL_RE = /\/i\/api\/graphql\/([^/]+)\/([A-Za-z0-9_]+)/;
+// The old client calls x.com/i/api/graphql/<id>/<name>. The new client (late
+// 2026) calls api.x.com/graphql/<id>/<name>, with other operation names.
+const GRAPHQL_RE = /\/i\/api\/graphql\/([^/?]+)\/([A-Za-z0-9_]+)/;
+const NEW_GRAPHQL_RE = /^https:\/\/api\.(?:x|twitter)\.com\/graphql\/([^/?]+)\/([A-Za-z0-9_]+)/;
+const MUTATION_ACTIONS: Record<string, 'add' | 'remove'> = {
+    ListAddMember: 'add',
+    ListRemoveMember: 'remove',
+    ListMemberAdd: 'add',
+    setListMembershipRemoveMutation: 'remove',
+};
+// The new client's mutation replies never name the user, but the page has
+// already loaded them (timelines, profiles, list members). Remember who is who.
+const MAX_KNOWN_USERS = 2000;
+const knownUsers = new Map<string, string>();
 const QUERY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const ID_RE = /^\d{1,32}$/;
 const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
@@ -26,14 +39,17 @@ function postToPage(message: unknown) {
     window.postMessage(message, window.location.origin);
 }
 
-function operationNameFromUrl(url: string): { queryId: string; operationName: string } | undefined {
+function operationNameFromUrl(url: string): { queryId: string; operationName: string; newClient: boolean } | undefined {
     const match = url.match(GRAPHQL_RE);
-    if (!match) return undefined;
-    return { queryId: match[1], operationName: match[2] };
+    if (match) return { queryId: match[1], operationName: match[2], newClient: false };
+    const next = url.match(NEW_GRAPHQL_RE);
+    return next ? { queryId: next[1], operationName: next[2], newClient: true } : undefined;
 }
 
 function harvestQueryId(url: string) {
     const operation = operationNameFromUrl(url);
+    // Sync calls the old endpoints, so only their query IDs are useful.
+    if (operation?.newClient) return;
     if (!operation || !QUERY_ID_RE.test(operation.queryId)) return;
     if (!HARVEST_OPERATIONS.includes(operation.operationName)) return;
     if (harvested.get(operation.operationName) === operation.queryId) return;
@@ -46,9 +62,13 @@ function harvestQueryId(url: string) {
     });
 }
 
-function isListMutation(url: string) {
+function mutationAction(url: string) {
     const operation = operationNameFromUrl(url);
-    return operation?.operationName === 'ListAddMember' || operation?.operationName === 'ListRemoveMember';
+    return operation && Object.hasOwn(MUTATION_ACTIONS, operation.operationName) ? MUTATION_ACTIONS[operation.operationName] : undefined;
+}
+
+function isGraphQL(url: string) {
+    return operationNameFromUrl(url) !== undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -87,6 +107,25 @@ function findHandleForUser(value: unknown, userId: string, state = { count: 0 })
     return undefined;
 }
 
+// Record every { rest_id, core.screen_name } user object in a reply, within a
+// node budget. Oldest entries go first once the map is full.
+function learnUsers(value: unknown, state = { count: 0 }) {
+    if (state.count++ >= 20_000) return;
+    if (Array.isArray(value)) {
+        for (const item of value) learnUsers(item, state);
+        return;
+    }
+    if (!isRecord(value)) return;
+    const id = value.rest_id;
+    const handle = isRecord(value.core) ? value.core.screen_name : undefined;
+    if (typeof id === 'string' && ID_RE.test(id) && typeof handle === 'string' && HANDLE_RE.test(handle)) {
+        knownUsers.delete(id);
+        knownUsers.set(id, handle.toLowerCase());
+        if (knownUsers.size > MAX_KNOWN_USERS) knownUsers.delete(knownUsers.keys().next().value!);
+    }
+    for (const child of Object.values(value)) learnUsers(child, state);
+}
+
 // Announce the mutation only once the request and GraphQL payload have actually
 // succeeded, so the background can apply a local membership delta.
 function emitMutation(url: string, body: unknown, responseBody: unknown) {
@@ -98,9 +137,9 @@ function emitMutation(url: string, body: unknown, responseBody: unknown) {
         const userId = String(parsed.variables.userId || '');
         if (!ID_RE.test(listId) || !ID_RE.test(userId)) return;
 
-        const operation = operationNameFromUrl(url);
-        const action = operation?.operationName === 'ListRemoveMember' ? 'remove' : 'add';
-        const handle = findHandleForUser(responseBody, userId);
+        const action = mutationAction(url);
+        if (!action) return;
+        const handle = findHandleForUser(responseBody, userId) ?? knownUsers.get(userId);
         console.log(`[ListLens:Intercept] Mutation committed -> Action: ${action}, List ID: ${listId}`);
         postToPage({
             type: LIST_MUTATION,
@@ -138,9 +177,10 @@ function installHooks() {
         safely(() => {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
             harvestQueryId(url);
-            if (!isListMutation(url)) return;
+            if (!isGraphQL(url)) return;
 
             watch = true;
+            if (!mutationAction(url)) return;
             // Read the body before handing the Request to fetch; fetch consumes it.
             body = init?.body ?? (input instanceof Request ? input.clone().text() : null);
         });
@@ -152,7 +192,9 @@ function installHooks() {
             Promise.all([response, body])
                 .then(async ([resolvedResponse, resolvedBody]) => {
                     if (!resolvedResponse.ok) return;
-                    emitMutation(url, resolvedBody, await resolvedResponse.clone().json());
+                    const json = await resolvedResponse.clone().json();
+                    if (mutationAction(url)) emitMutation(url, resolvedBody, json);
+                    else learnUsers(json);
                 })
                 .catch(() => { /* network or non-JSON response - nothing changed */ });
         }
@@ -174,14 +216,15 @@ function installHooks() {
             if (!url) return;
 
             harvestQueryId(url);
-            if (!isListMutation(url)) return;
+            if (!isGraphQL(url)) return;
 
             this.addEventListener('loadend', () => {
                 if (this.status < 200 || this.status >= 300) return;
                 try {
                     // responseText throws when X asks for responseType 'json'.
                     const responseBody = this.responseType === 'json' ? this.response : JSON.parse(this.responseText);
-                    emitMutation(url, body, responseBody);
+                    if (mutationAction(url)) emitMutation(url, body, responseBody);
+                    else learnUsers(responseBody);
                 } catch {
                     // A non-JSON response is not proof that the mutation succeeded.
                 }
