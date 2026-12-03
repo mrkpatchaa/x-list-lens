@@ -405,7 +405,7 @@ function track(el: Element) {
 }
 
 // Only a profile's own tabs show its header. Other top-level paths are X pages.
-const PROFILE_PAGE_RE = /^\/([A-Za-z0-9_]{1,15})(?:\/(?:with_replies|media|likes|highlights|articles|superfollows))?\/?$/;
+const PROFILE_PAGE_RE = /^\/([A-Za-z0-9_]{1,15})(?:\/(?:with_replies|reposts|media|likes|highlights|articles|superfollows|about))?\/?$/;
 const NOT_PROFILES = new Set(['home', 'explore', 'notifications', 'messages', 'search', 'settings', 'i', 'compose', 'jobs', 'premium', 'communities']);
 
 // Look for the new client's profile header until it is found for this page.
