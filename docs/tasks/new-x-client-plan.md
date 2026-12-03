@@ -17,4 +17,12 @@ Spec: `docs/specs/SPEC-new-x-client.md` (approved 3 Dec 2026). One commit per ta
 
 ## Status
 
-All three tasks are built and committed. Tests and build pass. Left: the owner's manual check in Chrome (badges on the home timeline, a profile and the following page; add and remove someone and see the badge change), and a repost on a timeline to confirm the spec's repost assumption.
+All three tasks are built and committed, plus two fixes from a Codex review (`5521d53`). Tests and build pass.
+
+Checked in the owner's Chrome on 3 Dec 2026:
+
+- Badges appear on the following page.
+- Add and remove from a profile reached by a link: 4 of 4 changes reported with the handle and applied without a sync.
+- Add and remove from a profile opened by a full page load: 2 of 2 reported with the handle. The add-to-list screen's own request carries it.
+
+Open follow-up: confirm on a real repost that the badge names the author, not the reposter (the spec's repost assumption). Then archive the spec and this plan.
