@@ -670,8 +670,10 @@ cancelBtn.addEventListener('click', () => {
     });
 });
 
+// X's new web client shows your lists at /<handle>/lists. Its /i/lists page is blank.
 function openLists() {
-    void chrome.tabs.create({ url: 'https://x.com/i/lists' });
+    const handle = currentSelfHandle && /^[a-z0-9_]{1,15}$/.test(currentSelfHandle) ? currentSelfHandle : undefined;
+    void chrome.tabs.create({ url: handle ? `https://x.com/${handle}/lists` : 'https://x.com/i/lists' });
     window.close();
 }
 

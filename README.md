@@ -93,6 +93,7 @@ After setup, hit **Sync lists**. A full sync can take a few minutes for large li
 ## Known limitations
 
 - **It depends on X’s internals.** The GraphQL payload shape, `data-testid` attributes used to find handles, and the public web bearer token are X implementation details. The parser fails closed when it no longer recognizes a response, but a large enough X redesign will still require an update.
+- **X's new web client needs an earlier setup.** In late 2026 X started to move accounts to a new web client. Badges and list changes work in both clients. In the new client, a fresh install cannot finish setup yet, because the Lists page no longer makes the request ListLens learns from. Sync still uses the request IDs learned before.
 - **The cache goes stale.** Changes made from another device or the mobile app won’t show until you re-sync. The popup nudges you after a week.
 - **Large lists are expensive to re-read during a full sync.** Confirmed add/remove changes are applied locally, but a user not yet present in the `userId → handle` index requires a full sync to establish the mapping.
 - **A fast sync can miss a swap.** When one person leaves a list and another joins, the member count does not change. Run a full sync to catch it.
