@@ -50,7 +50,7 @@ export function findHandle(node: HTMLElement, fallbackHandle?: string): FoundHan
 
     if (fallbackHandle) {
         const fallbackText = `@${fallbackHandle}`;
-        const fallbackSpan = Array.from(scope.querySelectorAll('span')).find((span) => span.textContent?.trim() === fallbackText);
+        const fallbackSpan = Array.from(scope.querySelectorAll('span')).find((span) => span.textContent?.trim().toLowerCase() === fallbackText);
         if (fallbackSpan) {
             const link = fallbackSpan.closest('a');
             return {

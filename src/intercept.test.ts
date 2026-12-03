@@ -40,11 +40,13 @@ describe('interceptor in the new X client', () => {
         await loadInterceptor()
         const { seen, stop } = collectMutations()
 
-        await window.fetch(`${API}/q1/HomeTimeline?variables=%7B%7D`)
-        await window.fetch(`${API}/q2/ListMemberAdd`, { method: 'POST', body: mutationBody('7', '42') })
-        await window.fetch(`${API}/q3/setListMembershipRemoveMutation`, { method: 'POST', body: mutationBody('7', '42') })
+        // Like X, read each body as soon as the response arrives.
+        const call = async (url: string, init?: RequestInit) => (await window.fetch(url, init)).json()
+        await call(`${API}/q1/HomeTimeline?variables=%7B%7D`)
+        await call(`${API}/q2/ListMemberAdd`, { method: 'POST', body: mutationBody('7', '42') })
+        await call(`${API}/q3/setListMembershipRemoveMutation`, { method: 'POST', body: mutationBody('7', '42') })
         // An unknown user still reports the change, without a handle.
-        await window.fetch(`${API}/q2/ListMemberAdd`, { method: 'POST', body: mutationBody('7', '99') })
+        await call(`${API}/q2/ListMemberAdd`, { method: 'POST', body: mutationBody('7', '99') })
 
         await vi.waitFor(() => expect(seen).toHaveLength(3))
         expect(seen).toEqual([

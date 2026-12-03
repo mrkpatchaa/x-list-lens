@@ -189,10 +189,13 @@ function installHooks() {
 
         if (watch) {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-            Promise.all([response, body])
+            // Clone in the first reaction to the response: X reads the body as
+            // soon as its own await resumes, and a read body cannot be cloned.
+            const copy = response.then((resolved) => resolved.clone());
+            Promise.all([copy, body])
                 .then(async ([resolvedResponse, resolvedBody]) => {
                     if (!resolvedResponse.ok) return;
-                    const json = await resolvedResponse.clone().json();
+                    const json = await resolvedResponse.json();
                     if (mutationAction(url)) emitMutation(url, resolvedBody, json);
                     else learnUsers(json);
                 })

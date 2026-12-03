@@ -53,6 +53,11 @@ describe('new X client', () => {
         const header = findProfileHeader(document, 'alice')
         expect(header?.id).toBe('header')
         expect(findHandle(header!, 'alice')?.handle).toBe('alice')
+
+        // The handle keeps its own case on the page, and the path is lowercased.
+        header!.querySelector('span span')!.textContent = '@Alice'
+        expect(findProfileHeader(document, 'alice')?.id).toBe('header')
+        expect(findHandle(header!, 'alice')?.handle).toBe('alice')
         expect(findProfileHeader(document, 'bob')).toBeNull()
     })
 
