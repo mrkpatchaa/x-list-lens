@@ -4,7 +4,9 @@ export type FoundHandle = {
     link: HTMLAnchorElement | null;
 }
 
-export const BADGE_TARGET_SELECTOR = '[data-testid="tweet"], [data-testid="UserName"], [data-testid="UserCell"], [data-testid="UserProfileHeader_Items"]';
+// The old client marks targets with data-testid. The new client (late 2026)
+// has none: a post is an <article> and a user cell is an <li> in <main>.
+export const BADGE_TARGET_SELECTOR = '[data-testid="tweet"], [data-testid="UserName"], [data-testid="UserCell"], [data-testid="UserProfileHeader_Items"], main article, main li';
 export const PROFILE_HEADER_SELECTOR = '[data-testid="UserProfileHeader_Items"]';
 
 const HANDLE_RE = /^@[A-Za-z0-9_]{1,15}$/;
@@ -31,7 +33,10 @@ export function findHandle(node: HTMLElement, fallbackHandle?: string): FoundHan
         ? node
         : node.querySelector('[data-testid="User-Name"]') || node;
 
+    // A quoted post is a nested article with its own badge: never borrow its handle.
+    const ownArticle = node.tagName === 'ARTICLE' ? node : null;
     for (const span of Array.from(scope.querySelectorAll('span'))) {
+        if (ownArticle && span.closest('article') !== ownArticle) continue;
         const text = span.textContent?.trim();
         if (!text || !HANDLE_RE.test(text)) continue;
 
@@ -63,6 +68,18 @@ export function formatListNames(listIds: string[], listMeta: Record<string, stri
     return listIds.map((id) => listMeta[id] || id).join(', ');
 }
 
+// The new client's profile header shows the handle as plain text, outside any
+// post or user cell. Its parent is the badge target for that page.
+export function findProfileHeader(root: ParentNode, handle: string): HTMLElement | null {
+    const text = `@${handle}`;
+    for (const span of Array.from(root.querySelectorAll('main span'))) {
+        if (span.closest('article, li, a') || span.textContent?.trim().toLowerCase() !== text) continue;
+        if (span.querySelector('span')) continue;
+        return span.parentElement?.parentElement ?? null;
+    }
+    return null;
+}
+
 const USER_ID_RE = /^\d{1,32}$/;
 const LABEL_HANDLE_RE = /@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/;
 
@@ -83,7 +100,9 @@ export function findHandleForUserId(root: ParentNode, userId: string): string | 
 // Your own account never gets the "not in any list" marker. X's side nav links
 // to your profile; the handle saved at sync time covers pages without it.
 export function getSelfHandle(root: ParentNode, stored?: string): string | undefined {
-    const href = root.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href') || null;
+    const href = root.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href')
+        || root.querySelector('nav a[aria-label="Profile"]')?.getAttribute('href')
+        || null;
     return profileHandleFromHref(href) ?? (stored && /^[A-Za-z0-9_]{1,15}$/.test(stored) ? stored.toLowerCase() : undefined);
 }
 

@@ -5,6 +5,7 @@ import {
     badgeKind,
     findHandle,
     findHandleForUserId,
+    findProfileHeader,
     getProfileHandleFromPath,
     getSelfHandle,
 } from './dom-badge';
@@ -49,11 +50,17 @@ const UNLISTED_TEXT = 'Not in any of your lists';
 const MAX_ROOTS_PER_FRAME = 40;
 const MAX_PAINT_ATTEMPTS = 10;
 const TIP_ID = 'listlens-tip';
-const profileHandle = getProfileHandleFromPath(window.location.pathname);
+// Set on the new client's profile header, which has no stable selector.
+const PROFILE_ATTR = 'data-listlens-profile';
+
+// Read at call time: X changes pages without reloading.
+function currentProfileHandle() {
+    return getProfileHandleFromPath(window.location.pathname);
+}
 
 function findHandleForNode(node: HTMLElement) {
-    const isProfileIdentity = node.matches(PROFILE_HEADER_SELECTOR) || node.matches('[data-testid="UserName"]');
-    return findHandle(node, isProfileIdentity ? profileHandle : undefined);
+    const isProfileIdentity = node.matches(PROFILE_HEADER_SELECTOR) || node.matches('[data-testid="UserName"]') || node.hasAttribute(PROFILE_ATTR);
+    return findHandle(node, isProfileIdentity ? currentProfileHandle() : undefined);
 }
 
 console.info('[ListLens:Content] Content script loaded.');
@@ -397,13 +404,32 @@ function track(el: Element) {
     observer.observe(el);
 }
 
+// Only a profile's own tabs show its header. Other top-level paths are X pages.
+const PROFILE_PAGE_RE = /^\/([A-Za-z0-9_]{1,15})(?:\/(?:with_replies|media|likes|highlights|articles|superfollows))?\/?$/;
+const NOT_PROFILES = new Set(['home', 'explore', 'notifications', 'messages', 'search', 'settings', 'i', 'compose', 'jobs', 'premium', 'communities']);
+
+// Look for the new client's profile header until it is found for this page.
+let profileHeader: HTMLElement | null = null;
+function trackProfileHeader() {
+    const handle = window.location.pathname.match(PROFILE_PAGE_RE)?.[1]?.toLowerCase();
+    if (!handle || NOT_PROFILES.has(handle)) return;
+    if (profileHeader?.isConnected && profileHeader.getAttribute(PROFILE_ATTR) === handle) return;
+    const header = findProfileHeader(document, handle);
+    if (!header) return;
+    profileHeader = header;
+    header.setAttribute(PROFILE_ATTR, handle);
+    track(header);
+}
+
 function scanRoot(root: Element) {
     if (root.matches(TARGET_SELECTOR)) track(root);
     for (const el of Array.from(root.querySelectorAll(TARGET_SELECTOR))) track(el);
+    trackProfileHeader();
 }
 
 function scanDocument() {
     for (const el of Array.from(document.querySelectorAll(TARGET_SELECTOR))) track(el);
+    trackProfileHeader();
 }
 
 const pendingRoots = new Set<Element>();
@@ -454,7 +480,7 @@ const mutationObserver = new MutationObserver((records) => {
 
         // React can update an existing handle text node in place.
         const target = record.target instanceof Element ? record.target : record.target.parentElement;
-        const host = target?.closest(TARGET_SELECTOR) || null;
+        const host = target?.closest(`${TARGET_SELECTOR}, [${PROFILE_ATTR}]`) || null;
         if (host) {
             const knownHandle = host.getAttribute(HANDLE_ATTR) || '';
             const currentHandle = findHandleForNode(host as HTMLElement)?.handle || '';
