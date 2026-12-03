@@ -1,6 +1,6 @@
 # SPEC: Work with X's new web client
 
-Status: draft, 3 December 2026. Facts checked in the owner's browser. Waiting for the owner's review.
+Status: approved by the owner, 3 December 2026.
 
 ## Intent
 
