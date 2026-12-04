@@ -9,8 +9,9 @@
     "npm": "^11"
   },
   "internalChecksFilter": "strict",
-  "prCreation": "not-pending",
-  "prNotPendingHours": 96,
+  "prCreation": "immediate",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 0,
   "packageRules": [
     {
       "matchManagers": [
