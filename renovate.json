@@ -22,6 +22,27 @@
         "patch"
       ],
       "groupName": "All minor/patch npm dependencies"
+    },
+    {
+      "description": "Security override pins stay on their own major: a new major forces every old consumer onto it (9 Dec 2026)",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "pnpm.overrides",
+        "pnpm-workspace.overrides"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "TypeScript 7: typescript-eslint does not support it yet, so lint fails (9 Dec 2026). Lift when typescript-eslint supports TS 7",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<7"
     }
   ]
 }
