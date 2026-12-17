@@ -9,6 +9,10 @@
     "npm": "^12.0.0"
   },
   "internalChecksFilter": "strict",
+  "lockFileMaintenance": {
+    "enabled": false,
+    "description": "OFF (17 Dec 2026): npm in Renovate refuses @tailwindcss/oxide-wasm32-wasi (bundled deps, EALLOWREMOTE), so every lock refresh fails. Version updates still refresh the lock file."
+  },
   "prCreation": "immediate",
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
