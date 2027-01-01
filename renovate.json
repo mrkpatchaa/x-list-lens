@@ -28,6 +28,16 @@
       "groupName": "All minor/patch npm dependencies"
     },
     {
+      "description": "One PR for the majors: one PR per package gave eight at once (7 Dec 2026)",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "Major npm dependencies"
+    },
+    {
       "description": "Security override pins stay on their own major: a new major forces every old consumer onto it (9 Dec 2026)",
       "matchManagers": [
         "npm"
